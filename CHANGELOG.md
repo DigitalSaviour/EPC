@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1] - 2026-12-07
+
+- Return structured cleanup results only to Intune; preserve full local console logs.
+- Add optional headless JSON results transport and explicit missing-results reporting.
+- Align engine and wrapper release versions and separate wrapper log names.
+- Retain cleanup defaults, simulation and normal CLI/GUI behaviour.
+
+
 ## [1.0.0] - First formal release
 
 - Endpoint Cleaner GUI and headless cleanup engine promoted from 0.4.0.

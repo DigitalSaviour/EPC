@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Endpoint Cleaner - frees disk space on the local system drive.
 
@@ -24,6 +24,9 @@
 .PARAMETER LogPath
     Folder for log files. Falls back to %TEMP% if it cannot be created.
 
+.PARAMETER ResultsPath
+    Optional JSON result file for headless automation. Written even in simulation mode.
+
 .PARAMETER ListTasks
     List available cleanup tasks and exit.
 
@@ -46,12 +49,13 @@ param(
     [ValidateRange(0, 3650)]
     [int]$OlderThanDays = 0,
     [string]$LogPath = (Join-Path $env:ProgramData 'EPC\Logs'),
-    [switch]$ListTasks
+    [switch]$ListTasks,
+    [string]$ResultsPath
 )
 
 Set-StrictMode -Version Latest
 
-$script:Version     = '0.4.0'
+$script:Version     = '1.0.1'
 $script:ScriptPath  = $PSCommandPath
 $script:BoundParams = $PSBoundParameters
 $script:LogFile     = $null
@@ -2251,6 +2255,18 @@ if ($NoGui) {
                 else { $script:CleanupTasks | Where-Object { $_.Default } }
 
     $results = Invoke-Cleanup -Tasks $selected -OlderThanDays $OlderThanDays -Simulate:$simulate -AnalyzeOnly:$Analyze
+    if ($ResultsPath) {
+        # Structured result transport for Intune; do not parse human-readable logs.
+        # Direct file I/O intentionally writes reporting data even under -WhatIf.
+        $report = [ordered]@{
+            Version = $script:Version
+            Mode = $(if ($Analyze) { 'Analyze' } elseif ($simulate) { 'Simulate' } else { 'Clean' })
+            TotalBytes = [long]($results | Measure-Object -Property Bytes -Sum).Sum
+            Tasks = @($results)
+        }
+        $json = $report | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText($ResultsPath, $json, [Text.UTF8Encoding]::new($false))
+    }
     $results | Format-Table Name, Status, Files, @{ n = 'Size'; e = { Format-Size $_.Bytes } }, Failed -AutoSize |
         Out-String | Write-Host
     exit $(if ($results | Where-Object { $_.Status -eq 'Failed' }) { 1 } else { 0 })

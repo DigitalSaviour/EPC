@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 
 <#
 .SYNOPSIS
@@ -13,8 +13,10 @@
     -NoGui is always specified.
     -WhatIf is configurable.
 
-    Captures stdout/stderr, writes complete local logs,
-    and returns EndpointCleaner output to Intune.
+    Captures stdout/stderr in local logs and returns only structured cleanup
+    results to Intune.
+
+    Version: 1.0.1
 
 .NOTES
     Designed for Windows PowerShell 5.1.
@@ -130,7 +132,7 @@ $CleanEfiPartition = $false
 # DOWNLOAD AND LOGGING CONFIGURATION
 # ============================================================
 
-$ScriptUrl = "https://raw.githubusercontent.com/DigitalSaviour/EPC/v1.0.0/EndpointCleaner.ps1"
+$ScriptUrl = "https://raw.githubusercontent.com/DigitalSaviour/EPC/v1.0.1/EndpointCleaner.ps1"
 
 $BaseDirectory = Join-Path $env:ProgramData "EndpointCleaner"
 
@@ -147,13 +149,15 @@ $MaxIntuneOutput = 2048
 
 $ErrorActionPreference = "Stop"
 
-$TimeStamp = Get-Date -Format "yyyyMMdd_HHmmss"
+$TimeStamp = (Get-Date -Format "yyyyMMdd_HHmmss") + "_" + [guid]::NewGuid().ToString("N")
 
-$LogPath = Join-Path $LogDirectory "EndpointCleaner_$TimeStamp.log"
+$LogPath = Join-Path $LogDirectory "EPC-IntuneWrapper_$TimeStamp.log"
 
 $StdOutPath = Join-Path $LogDirectory "stdout_$TimeStamp.tmp"
 
 $StdErrPath = Join-Path $LogDirectory "stderr_$TimeStamp.tmp"
+
+$ResultsPath = Join-Path $LogDirectory "results_$TimeStamp.json"
 
 $ExitCode = 1
 
@@ -203,27 +207,42 @@ $EnabledTasks = @(
 # ============================================================
 
 function Write-IntuneOutput {
-
-    param(
-        [string]$Text
-    )
-
-    if ([string]::IsNullOrWhiteSpace($Text)) {
-        return
-    }
-
-    # Keep the final portion of the output.
-    # This is where EndpointCleaner normally reports results.
-
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return }
     if ($Text.Length -gt $MaxIntuneOutput) {
-
-        $Text = $Text.Substring(
-            $Text.Length - $MaxIntuneOutput
-        )
-
+        $notice = "`r`n[Output shortened; see local logs.]"
+        $Text = $Text.Substring(0, $MaxIntuneOutput - $notice.Length) + $notice
     }
-
     Write-Output $Text
+}
+
+function Format-EPCSize {
+    param([long]$Bytes)
+    if ($Bytes -ge 1GB) { return '{0:N2} GB' -f ($Bytes / 1GB) }
+    if ($Bytes -ge 1MB) { return '{0:N1} MB' -f ($Bytes / 1MB) }
+    if ($Bytes -ge 1KB) { return '{0:N0} KB' -f ($Bytes / 1KB) }
+    return "$Bytes B"
+}
+
+function Get-EPCIntuneSummary {
+    param($Report, [int]$ProcessExitCode)
+
+    $mode = switch ($Report.Mode) {
+        'Simulate' { 'Simulation' }
+        'Analyze'  { 'Analysis' }
+        'Clean'    { 'Cleanup' }
+        default    { throw 'Invalid result mode.' }
+    }
+    $totalLabel = if ($Report.Mode -eq 'Clean') { 'Total freed (task reported)' } else { 'Total reclaimable' }
+    $lines = @("Mode: $mode", "${totalLabel}: $(Format-EPCSize $Report.TotalBytes)")
+    if ($ProcessExitCode -ne 0) {
+        $lines += "Execution failed (exit $ProcessExitCode). See local logs."
+    }
+    $lines += ''
+    foreach ($r in @($Report.Tasks)) {
+        $lines += ('{0}: {1}; {2} items; {3}; {4} failed' -f $r.Name, $r.Status, $r.Files, (Format-EPCSize $r.Bytes), $r.Failed)
+    }
+    $lines -join [Environment]::NewLine
 }
 
 
@@ -275,7 +294,7 @@ try {
         -Uri $ScriptUrl `
         -OutFile $ScriptPath `
         -UseBasicParsing `
-        -ErrorAction Stop
+        -ErrorAction Stop | Out-Null
 
 
     # --------------------------------------------------------
@@ -296,6 +315,8 @@ try {
         "$OlderThanDays"
         "-LogPath"
         "`"$LogDirectory`""
+        "-ResultsPath"
+        "`"$ResultsPath`""
     )
 
     # Enable simulation if configured.
@@ -371,15 +392,16 @@ try {
     # Return EndpointCleaner results to Intune
     # --------------------------------------------------------
 
-    if ([string]::IsNullOrWhiteSpace($OutputText)) {
-
-        Write-Output "EndpointCleaner produced no console output. Exit code: $ExitCode"
-
+    if (-not (Test-Path -LiteralPath $ResultsPath)) {
+        if ($ExitCode -eq 0) { $ExitCode = 1 }
+        Write-IntuneOutput -Text "EndpointCleaner: No structured results returned (exit $ExitCode). See local logs."
     }
     else {
-
-        Write-IntuneOutput -Text $OutputText
-
+        $Report = Get-Content -LiteralPath $ResultsPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+        if ($Report.Version -ne '1.0.1' -or @($Report.Tasks).Count -ne $EnabledTasks.Count) {
+            throw 'Unexpected result version or task count. See local logs.'
+        }
+        Write-IntuneOutput -Text (Get-EPCIntuneSummary -Report $Report -ProcessExitCode $ExitCode)
     }
 
 }
@@ -410,7 +432,8 @@ finally {
     foreach ($File in @(
         $ScriptPath,
         $StdOutPath,
-        $StdErrPath
+        $StdErrPath,
+        $ResultsPath
     )) {
 
         if (Test-Path $File) {

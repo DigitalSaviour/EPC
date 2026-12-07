@@ -129,7 +129,7 @@ System maintenance tasks require elevation. Keep the final four switches disable
 2. Exits successfully without downloading or cleaning if none are enabled.
 3. Downloads `EndpointCleaner.ps1` from `$ScriptUrl` into `%ProgramData%\EndpointCleaner`.
 4. Starts Windows PowerShell with `-NoGui`, explicit task IDs, the configured age and log directory; adds `-WhatIf` when simulation is enabled.
-5. Captures standard output and error output, writes local logs and returns up to the final 2,048 characters to Intune.
+5. Captures standard output and error output, writes local logs and returns a compact structured cleanup summary (up to 2,048 characters) to Intune.
 6. Removes the downloaded engine and temporary output files, then returns the child process exit code (or 1 on a caught wrapper error).
 
 ### Step 1 — Configure the remediation wrapper
@@ -156,12 +156,12 @@ $CleanWindowsTemp = $true
 | `$MaxIntuneOutput` | Defaults to 2048 characters. |
 
 > [!IMPORTANT]
-> The v1.0.0 wrapper is intended to point to the `v1.0.0` release tag. Publish the tag before deploying the wrapper. Tags can be moved; an immutable commit SHA is stronger. The wrapper downloads and executes it as SYSTEM without validating a signature or expected hash. For production, use a reviewed commit-pinned URL or controlled internal HTTPS hosting, restrict write access to the working directory, and consider adding hash/signature validation before execution. The release tag is a version reference, not cryptographic verification. Do not allow overlapping wrapper runs.
+> The v1.0.1 wrapper is intended to point to the `v1.0.1` release tag. Publish the tag before deploying the wrapper. Tags can be moved; an immutable commit SHA is stronger. The wrapper downloads and executes it as SYSTEM without validating a signature or expected hash. For production, use a reviewed commit-pinned URL or controlled internal HTTPS hosting, restrict write access to the working directory, and consider adding hash/signature validation before execution. The release tag is a version reference, not cryptographic verification. Do not allow overlapping wrapper runs.
 
 ### Option A — Detection-only deployment (recommended for one-time cleanup)
 
 1. Configure `Intune-Wrapper.ps1` as described above. Keep simulation enabled for the pilot.
-2. In the [Intune admin center](https://intune.microsoft.com/), open **Devices > Manage devices > Scripts and remediations > Remediations** and create a script package named **EPC - Endpoint Cleaner v1.0.0**.
+2. In the [Intune admin center](https://intune.microsoft.com/), open **Devices > Manage devices > Scripts and remediations > Remediations** and create a script package named **EPC - Endpoint Cleaner v1.0.1**.
 3. Upload the configured wrapper as the **Detection script**. Leave the remediation script blank.
 4. Set **Run using logged-on credentials** to **No**, **Run script in 64-bit PowerShell** to **Yes**, and configure signature checking according to your signing policy (No for unsigned scripts).
 5. Assign to a pilot device group and select **Once** for a one-time cleanup, or Daily/Hourly for approved recurring maintenance. Devices that miss a scheduled run can execute when next online.
@@ -256,7 +256,7 @@ Use your organisation's approved execution policy and signing process.
 
 Open the EPC script package in Intune and review device status, detection output before and after remediation, remediation output and failures. A successful wrapper exit does not guarantee that the detector's threshold has been met. During simulation, it is normal for a low-space issue to remain detected.
 
-Full console output is retained locally during normal wrapper execution; the Intune output may be truncated to its final 2,048 characters. See [Microsoft's Remediations documentation](https://learn.microsoft.com/en-us/intune/device-management/tools/deploy-remediations) for licensing, assignments and reporting.
+Full console output is retained locally during normal wrapper execution; Intune receives only structured cleanup results, with mode, total, task status, item counts, sizes and failure counts. If necessary the summary is shortened with an explicit notice. See [Microsoft's Remediations documentation](https://learn.microsoft.com/en-us/intune/device-management/tools/deploy-remediations) for licensing, assignments and reporting.
 
 ## Other deployment examples
 
@@ -290,7 +290,7 @@ Review the high-confidence preselection and use Open to inspect items. Ignore an
 | `%ProgramData%\EPC\OrphanExclusions.txt` | Saved orphaned-app exclusions. |
 | `%ProgramData%\Microsoft\IntuneManagementExtension\Logs\HealthScripts.log` | Intune Management Extension remediation diagnostics. |
 
-The wrapper normally removes the downloaded script and temporary stdout/stderr files in its finally block. The v1.0.0 wrapper uses a separate EPC-IntuneWrapper log filename to avoid overwriting the engine log. Log rotation is not implemented by the wrapper; establish an appropriate retention policy. Review logs and Intune output for personal data before sharing.
+The wrapper normally removes the downloaded script and temporary stdout/stderr and JSON result files in its finally block. The v1.0.1 wrapper uses a separate EPC-IntuneWrapper log filename to avoid overwriting the engine log. Log rotation is not implemented by the wrapper; establish an appropriate retention policy. Review logs and Intune output for personal data before sharing.
 
 ## Safety and limitations
 
@@ -316,3 +316,16 @@ The wrapper normally removes the downloaded script and temporary stdout/stderr f
 | Script blocked | Review execution policy, file trust and signature requirements. |
 | Device cannot boot after EFI change | Use approved Windows recovery media and recovery procedures; verify the correct Windows and EFI volumes before rebuilding boot files. |
 
+
+
+### Intune results-only reporting (v1.0.1)
+
+The wrapper passes `-ResultsPath` to the matching engine and reads the JSON result file after execution. Timestamped logs, warnings and PowerShell WhatIf messages stay in local logs, not the normal Intune report. Missing or invalid results produce a short error instead. The standalone GUI and default CLI output are unchanged. Publish the v1.0.1 tag before deployment.
+
+```text
+Mode: Simulation
+Total reclaimable: 29.7 MB
+
+Windows Update download cache: Simulated; 2 items; 16.6 MB; 0 failed
+EFI System Partition boot fonts: Simulated; 16 items; 13.1 MB; 0 failed
+```
