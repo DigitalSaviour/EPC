@@ -2,7 +2,7 @@
 
 Windows endpoint disk-space maintenance using PowerShell, with an interactive GUI, headless command-line execution and Microsoft Intune Remediations deployment.
 
-**Endpoint Cleaner version:** 1.0.0
+**Endpoint Cleaner version:** 1.0.1
 
 > [!CAUTION]
 > **DISCLAIMER — USE AT YOUR OWN RISK.** This software deletes files and can change registry entries, Windows servicing, hibernation and EFI configuration. Some changes are irreversible. The software is provided AS IS, without warranty; the author and contributors accept no liability for loss, damage, downtime or unbootable devices arising from its use. By using it you accept responsibility for its operation. Test on non-production devices, review simulated results, maintain backups and recovery media, and review orphaned-app findings before removing anything. If you do not accept these terms, do not use the software.
