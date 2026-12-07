@@ -2,7 +2,7 @@
 
 Windows endpoint disk-space maintenance using PowerShell, with an interactive GUI, headless command-line execution and Microsoft Intune Remediations deployment.
 
-**Endpoint Cleaner version:** 0.4.0
+**Endpoint Cleaner version:** 1.0.0
 
 > [!CAUTION]
 > **DISCLAIMER — USE AT YOUR OWN RISK.** This software deletes files and can change registry entries, Windows servicing, hibernation and EFI configuration. Some changes are irreversible. The software is provided AS IS, without warranty; the author and contributors accept no liability for loss, damage, downtime or unbootable devices arising from its use. By using it you accept responsibility for its operation. Test on non-production devices, review simulated results, maintain backups and recovery media, and review orphaned-app findings before removing anything. If you do not accept these terms, do not use the software.
@@ -22,6 +22,10 @@ Windows endpoint disk-space maintenance using PowerShell, with an interactive GU
 - [Safety and limitations](#safety-and-limitations)
 - [Troubleshooting](#troubleshooting)
 
+## Release
+
+Version 1.0.0 is the first formal release. See [release notes](CHANGELOG.md) and [GitHub releases](https://github.com/DigitalSaviour/EPC/releases).
+
 ## Features
 
 - WPF graphical interface for technicians, with progress, activity log, free-space and reclaimable-space summaries.
@@ -36,8 +40,9 @@ Windows endpoint disk-space maintenance using PowerShell, with an interactive GU
 | File | Purpose |
 |---|---|
 | [EndpointCleaner.ps1](EndpointCleaner.ps1) | Core GUI and command-line cleanup engine. |
-| [Intune-Wrapper.ps1](Intune-Wrapper.ps1) | Configurable headless remediation launcher that downloads the engine. |
+| [Intune-Wrapper.ps1](Intune-Wrapper.ps1) | Configurable headless Intune launcher that downloads the engine. |
 | README.md | Usage and deployment documentation. |
+| CHANGELOG.md | Release history. |
 
 The detection examples below are supplied inline; a separate detection script is not currently included in the repository.
 
@@ -151,11 +156,24 @@ $CleanWindowsTemp = $true
 | `$MaxIntuneOutput` | Defaults to 2048 characters. |
 
 > [!IMPORTANT]
-> The default URL points to the mutable GitHub `main` branch. The wrapper downloads and executes it as SYSTEM without validating a signature or expected hash. For production, use a reviewed commit-pinned URL or controlled internal HTTPS hosting, restrict write access to the working directory, and consider adding hash/signature validation before execution. Pinning is a recommendation, not an existing wrapper feature. Do not allow overlapping wrapper runs.
+> The v1.0.0 wrapper is intended to point to the `v1.0.0` release tag. Publish the tag before deploying the wrapper. Tags can be moved; an immutable commit SHA is stronger. The wrapper downloads and executes it as SYSTEM without validating a signature or expected hash. For production, use a reviewed commit-pinned URL or controlled internal HTTPS hosting, restrict write access to the working directory, and consider adding hash/signature validation before execution. The release tag is a version reference, not cryptographic verification. Do not allow overlapping wrapper runs.
 
-### Step 2 — Create the detection script
+### Option A — Detection-only deployment (recommended for one-time cleanup)
 
-The wrapper is the remediation component, not a detector of low disk space. Its success code does not tell Intune whether cleanup is needed. Save the following **example** as `Detect-EPC.ps1` (UTF-8). It checks the Windows system drive against a configurable free-space threshold without changing files.
+1. Configure `Intune-Wrapper.ps1` as described above. Keep simulation enabled for the pilot.
+2. In the [Intune admin center](https://intune.microsoft.com/), open **Devices > Manage devices > Scripts and remediations > Remediations** and create a script package named **EPC - Endpoint Cleaner v1.0.0**.
+3. Upload the configured wrapper as the **Detection script**. Leave the remediation script blank.
+4. Set **Run using logged-on credentials** to **No**, **Run script in 64-bit PowerShell** to **Yes**, and configure signature checking according to your signing policy (No for unsigned scripts).
+5. Assign to a pilot device group and select **Once** for a one-time cleanup, or Daily/Hourly for approved recurring maintenance. Devices that miss a scheduled run can execute when next online.
+6. Review output and local logs. After validating simulation, deploy a separately configured live package with `$EnableWhatIf = $false` and a new Once assignment. Do not assume editing a completed one-time package will rerun it.
+
+The detection script itself performs the cleanup. There is no separate remediation stage or post-remediation detection in this mode. Exit 0 means the wrapper completed or had no enabled tasks; exit 1 indicates a reported failure, not a request for a second cleanup. Intune's detection status is not a measure of reclaimed space. Use the local logs for task-level results. Once is a scheduling option, not a permanent per-device execution lock; on-demand execution or reassignment can cause further runs.
+
+### Option B — Conditional detection and remediation
+
+#### Step 2 — Create the detection script
+
+In this option, the wrapper is the remediation component, not a detector of low disk space. Its success code does not tell Intune whether cleanup is needed. Save the following **example** as `Detect-EPC.ps1` (UTF-8). It checks the Windows system drive against a configurable free-space threshold without changing files.
 
 ```powershell
 # Example: trigger EPC when system-drive free space is below 20 GiB.
@@ -195,7 +213,7 @@ exit 1
 
 This deliberately requests remediation every detection run, including post-remediation detection, so Intune can continue to report an issue. Prefer threshold-based detection when meaningful issue-resolution reporting is required.
 
-### Step 3 — Create the Intune script package
+#### Step 3 — Create the Intune script package
 
 1. Sign in to the [Microsoft Intune admin center](https://intune.microsoft.com/).
 2. Open **Devices > Manage devices > Scripts and remediations** and select the Remediations area.
@@ -214,7 +232,7 @@ This deliberately requests remediation every detection run, including post-remed
 
 6. Review the package and create it. Ensure devices can reach the configured source URL through their SYSTEM-context proxy/firewall.
 
-### Step 4 — Test and roll out
+#### Step 4 — Test and roll out
 
 - Use a non-production device with low free space, or temporarily adjust the detector threshold in the pilot only to trigger simulation.
 - Review the Intune output and local logs, and confirm that the expected tasks ran in simulation mode. Simulation still downloads files and writes logs; certain task setup operations may also occur.
@@ -234,7 +252,7 @@ $LASTEXITCODE
 
 Use your organisation's approved execution policy and signing process.
 
-### Step 5 — Monitor results
+#### Step 5 — Monitor results
 
 Open the EPC script package in Intune and review device status, detection output before and after remediation, remediation output and failures. A successful wrapper exit does not guarantee that the detector's threshold has been met. During simulation, it is normal for a low-space issue to remain detected.
 
@@ -272,7 +290,7 @@ Review the high-confidence preselection and use Open to inspect items. Ignore an
 | `%ProgramData%\EPC\OrphanExclusions.txt` | Saved orphaned-app exclusions. |
 | `%ProgramData%\Microsoft\IntuneManagementExtension\Logs\HealthScripts.log` | Intune Management Extension remediation diagnostics. |
 
-The wrapper normally removes the downloaded script and temporary stdout/stderr files in its finally block. Both components use the same log naming pattern and directory in wrapper mode, so a same-second filename collision may overwrite the engine log with captured output. Log rotation is not implemented by the wrapper; establish an appropriate retention policy. Review logs and Intune output for personal data before sharing.
+The wrapper normally removes the downloaded script and temporary stdout/stderr files in its finally block. The v1.0.0 wrapper uses a separate EPC-IntuneWrapper log filename to avoid overwriting the engine log. Log rotation is not implemented by the wrapper; establish an appropriate retention policy. Review logs and Intune output for personal data before sharing.
 
 ## Safety and limitations
 
@@ -281,7 +299,7 @@ The wrapper normally removes the downloaded script and temporary stdout/stderr f
 - EFI maintenance modifies boot files, not the Windows drive; recoverability must be verified before use. Do not enable it as part of generic low-space remediation.
 - Orphaned-app detection cannot examine unloaded user registry hives. Large folders may not be recoverable via the Recycle Bin.
 - The wrapper does not check the free-space threshold itself, retry downloads, enforce a payload hash, rotate logs or guarantee that enough space is reclaimed.
-- The engine version is currently 0.4.0; wrapper deployments using main can retrieve changed code without an Intune package update.
+- The engine version is 1.0.0. Use the matching release wrapper and avoid mutable main-branch URLs for production.
 
 ## Troubleshooting
 
