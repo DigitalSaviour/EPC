@@ -130,7 +130,7 @@ $CleanEfiPartition = $false
 # DOWNLOAD AND LOGGING CONFIGURATION
 # ============================================================
 
-$ScriptUrl = "https://raw.githubusercontent.com/DigitalSaviour/EPC/main/EndpointCleaner.ps1"
+$ScriptUrl = "https://raw.githubusercontent.com/DigitalSaviour/EPC/v1.0.0/EndpointCleaner.ps1"
 
 $BaseDirectory = Join-Path $env:ProgramData "EndpointCleaner"
 
